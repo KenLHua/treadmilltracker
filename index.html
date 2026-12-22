@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Walk and run tracker</title>
+<meta name="claude:search" content="A walk and run tracker. Enter speed in mph, weight and height, optionally a starting time, then start a timer that shows distance and estimated calories burned, with a stop button. Works like a treadmill calorie calculator.">
+<style>
+:root{--bg:#000;--fg:#f5f5f5;--card:#161616;--line:#3a3a3a;--go:#ff8a1f;--stop:#ff4d5e;color-scheme:dark;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:52rem;margin:auto;padding:1rem}
+#cols{display:flex;gap:1.5rem;justify-content:center;align-items:flex-start}
+#side,#panel{flex:1;min-width:0;max-width:26rem}
+@media(max-width:40rem){#cols{flex-direction:column-reverse;align-items:center}#side,#panel{flex:none;width:100%}}
+h1{font-size:1.9rem;margin:0 0 1.25rem;color:var(--go)}
+label{display:block;margin-bottom:.75rem}
+input{display:block;width:100%;padding:.6rem;font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:10px}
+input:focus-visible,button:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+input:disabled{opacity:.6}
+.row{display:flex;gap:.75rem}.row label{flex:1;min-width:0}
+#time{font-size:clamp(2.75rem,9vw,4rem);font-weight:800;text-align:center;font-variant-numeric:tabular-nums;color:var(--go);margin:0 0 1.25rem;padding:.75rem 0;background:var(--card);border-radius:20px}
+.stats{display:flex;gap:.75rem;text-align:center;margin-bottom:1.25rem}
+.stats div{flex:1;min-width:0;background:var(--card);border-radius:14px;padding:.75rem}
+output{display:block;font-size:2rem;font-weight:700;font-variant-numeric:tabular-nums}
+button{width:100%;padding:.9rem;font:700 1.1rem system-ui,sans-serif;border:0;border-radius:999px;color:#000;background:var(--go);cursor:pointer}
+button.on{background:var(--stop)}
+#msg{color:var(--fg);min-height:1.5em}
+small{display:block;margin-top:1rem;color:#a3a3a3}
+table{width:100%;border-collapse:collapse;font-size:.9rem;font-variant-numeric:tabular-nums}
+caption{text-align:left;font-weight:700;padding-bottom:.5rem}
+th,td{padding:.45rem .25rem;text-align:right;border-top:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--go)}
+#cols{align-items:stretch}
+#setup{background:#0c0c0c;border:1px solid var(--line);border-radius:20px;padding:1.25rem}
+#setup .row:last-child label{margin-bottom:0}
+#panel{display:flex;flex-direction:column;gap:1rem}
+#panel>*{margin:0}
+#time{flex:1;display:flex;align-items:center;justify-content:center;min-height:7rem;border:1px solid var(--line)}
+.stats div{border:1px solid var(--line)}
+#msg{min-height:0}
+#msg:empty{position:absolute}
+@media(max-width:40rem){#cols{align-items:center}#time{flex:none}}
+#side{display:flex;flex-direction:column;gap:1rem}
+[hidden]{display:none!important}
+.seg{display:flex;gap:.5rem;margin-bottom:.75rem}
+.seg button{flex:1;padding:.5rem;font-size:.95rem;background:var(--card);color:var(--fg);border:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--go);color:#000;border-color:var(--go)}
+#charts{max-width:40rem;margin:auto}
+#setup,#setup[hidden]+#log{flex:1}
+#side:has(#setup[hidden]):has(#log[hidden]){display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Walk and run tracker</h1>
+<div class="seg" id="tabs"><button data-v="track" aria-pressed="true">Tracker</button><button data-v="charts" aria-pressed="false">Analytics</button></div>
+<div id="cols">
+<div id="side">
+<div id="setup">
+<label>Speed (mph)<input id="mph" type="number" min="0.5" max="15" step="0.1" value="3"></label>
+<label>Weight (lb)<input id="lb" type="number" min="50" max="600" placeholder="160"></label>
+<div class="row">
+<label>Height (feet)<input id="ft" type="number" min="3" max="7" placeholder="5"></label>
+<label>Height (inches)<input id="in" type="number" min="0" max="11" placeholder="8"></label>
+</div>
+<p style="margin:0 0 .25rem">Start from an existing time (optional)</p>
+<div class="row">
+<label>Hours<input id="h0" type="number" min="0" placeholder="0"></label>
+<label>Minutes<input id="m0" type="number" min="0" max="59" placeholder="0"></label>
+<label>Seconds<input id="s0" type="number" min="0" max="59" placeholder="0"></label>
+</div>
+</div>
+<div id="log" hidden style="background:var(--card);border-radius:14px;padding:.75rem">
+<table>
+<caption>Recent walks</caption>
+<thead><tr><th>Date</th><th>Time</th><th>Miles</th><th>Calories</th><th></th></tr></thead>
+<tbody id="list"></tbody>
+<tfoot><tr id="today" style="font-weight:700;border-top:3px solid var(--go)"></tr></tfoot>
+</table>
+</div>
+</div>
+<div id="panel">
+<div id="time">00:00:00</div>
+<div class="stats">
+<div id="spdbox" hidden><output id="spd"></output>mph</div>
+<div><output id="mi">0.000</output>miles</div>
+<div><output id="cal">0.0</output>calories</div>
+</div>
+<button id="pause" hidden style="background:var(--card);color:var(--fg)">Pause</button>
+<button id="btn">Start</button>
+<p id="msg" role="status"></p>
+</div>
+</div>
+<section id="charts" hidden>
+<div class="seg" id="range"><button data-v="7" aria-pressed="true">Week</button><button data-v="30" aria-pressed="false">Month</button><button data-v="12" aria-pressed="false">Year</button></div>
+<div class="seg" id="metric"><button data-v="cal" aria-pressed="true">Calories</button><button data-v="mi" aria-pressed="false">Miles</button><button data-v="min" aria-pressed="false">Minutes</button></div>
+<p id="sum"></p>
+<svg id="chart" viewBox="0 0 400 230" role="img" aria-label="Line chart of your walks" style="width:100%;background:var(--card);border-radius:20px"></svg>
+</section>
+<small>Calories are an estimate for flat ground and count only active calories, not what you’d burn at rest. Height affects the walking estimate (under 5 mph), not the running one.</small>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const inputs = ['mph','lb','ft','in'].map($);
+const times = ['h0','m0','s0'].map($);
+let timer, start, mph, perSec;
+try {
+  const saved = JSON.parse(localStorage.getItem('tracker')) || [];
+  inputs.forEach((el, i) => { if (saved[i] !== undefined) el.value = saved[i]; });
+} catch (e) {}
+
+let walks = [];
+try { walks = JSON.parse(localStorage.getItem('walks')) || []; } catch (e) {}
+function showLog() {
+  $('log').hidden = !walks.length;
+  const now = new Date();
+  const label = now.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const todays = walks.filter(w => w.day ? w.day === now.toDateString() : w.date === label);
+  const secs = todays.reduce((t, w) => t + w.time.split(':').reduce((a, n) => a * 60 + Number(n), 0), 0);
+  const two = n => String(Math.floor(n)).padStart(2, '0');
+  const total = key => todays.reduce((t, w) => t + w[key], 0);
+  $('today').replaceChildren();
+  [`Today (${todays.length})`, `${two(secs / 3600)}:${two(secs % 3600 / 60)}:${two(secs % 60)}`, total('mi').toFixed(2), Math.round(total('cal')), '']
+    .forEach(v => $('today').insertCell().textContent = v);
+  $('list').replaceChildren(...walks.slice(-3).reverse().map(w => {
+    const tr = document.createElement('tr');
+    [w.date, w.time, w.mi.toFixed(2), Math.round(w.cal)].forEach(v => tr.insertCell().textContent = v);
+    const del = document.createElement('button');
+    del.textContent = '✕';
+    del.setAttribute('aria-label', `Delete walk from ${w.date}, ${w.time}`);
+    del.style.cssText = 'width:auto;padding:.2rem .55rem;font-size:.8rem;background:var(--stop)';
+    del.onclick = () => {
+      if (del.textContent === '✕') { del.textContent = 'Delete?'; return; }
+      walks.splice(walks.indexOf(w), 1);
+      try { localStorage.setItem('walks', JSON.stringify(walks)); } catch (e) {}
+      showLog();
+    };
+    tr.insertCell().append(del);
+    return tr;
+  }));
+}
+
+function update() {
+  const s = (Date.now() - start) / 1000;
+  const two = n => String(Math.floor(n)).padStart(2, '0');
+  $('time').textContent = `${two(s / 3600)}:${two(s % 3600 / 60)}:${two(s % 60)}`;
+  $('mi').textContent = (mph * s / 3600).toFixed(3);
+  $('cal').textContent = (perSec * s).toFixed(1);
+}
+
+$('btn').onclick = () => {
+  if (timer) {
+    if (!pausedAt) update();
+    pausedAt = 0;
+    $('pause').textContent = 'Pause';
+    clearInterval(timer);
+    timer = null;
+    walks.push({
+      day: new Date().toDateString(),
+      date: new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+      time: $('time').textContent,
+      mi: Number($('mi').textContent),
+      cal: Number($('cal').textContent)
+    });
+    try { localStorage.setItem('walks', JSON.stringify(walks)); } catch (e) {}
+    showLog();
+  } else {
+    const [speed, lb, ft, inch] = inputs.map(i => Number(i.value));
+    if (!inputs.every(i => i.value !== '' && i.checkValidity() || i.id === 'in' && i.value === '') ) {
+      // step mismatch on whole-number fields is also caught here
+      $('msg').textContent = 'Enter a speed (0.5 to 15), your weight and your height.';
+      return;
+    }
+    if (!times.every(i => i.checkValidity())) {
+      $('msg').textContent = 'Use whole numbers for the starting time, with minutes and seconds from 0 to 59.';
+      return;
+    }
+    try { localStorage.setItem('tracker', JSON.stringify(inputs.map(i => i.value))); } catch (e) {}
+    const [h0, m0, s0] = times.map(i => Number(i.value));
+    mph = speed;
+    const kg = lb * 0.453592;
+    const metersTall = (ft * 12 + inch) * 0.0254;
+    const v = mph * 0.44704; // meters per second
+    // Active oxygen use (above rest) in ml per kg per minute
+    const vo2 = mph < 5
+      ? 3.85 + 5.97 * v * v / metersTall // walking (Ludlow and Weyand)
+      : 0.2 * v * 60;                    // running (ACSM)
+    perSec = vo2 * kg / 1000 * 5 / 60;          // about 5 kcal per liter of oxygen
+    start = Date.now() - (h0 * 3600 + m0 * 60 + s0) * 1000;
+    showLog();
+    timer = setInterval(update, 200);
+    update();
+  }
+  $('msg').textContent = '';
+  [...inputs, ...times].forEach(i => i.disabled = !!timer);
+  $('setup').hidden = !!timer;
+  $('pause').hidden = !timer;
+  $('spdbox').hidden = !timer;
+  $('spd').textContent = mph;
+  $('btn').textContent = timer ? 'Stop' : 'Start';
+  $('btn').classList.toggle('on', !!timer);
+};
+let pausedAt = 0;
+$('pause').onclick = () => {
+  if (pausedAt) {
+    start += Date.now() - pausedAt; // skip the paused stretch
+    pausedAt = 0;
+    timer = setInterval(update, 200);
+  } else {
+    update();
+    pausedAt = Date.now();
+    clearInterval(timer);
+  }
+  $('pause').textContent = pausedAt ? 'Resume' : 'Pause';
+};
+const pick = { tabs: 'track', range: '7', metric: 'cal' };
+function drawChart() {
+  const n = Number(pick.range), yearly = n === 12, now = new Date();
+  const key = d => yearly ? `${d.getFullYear()}-${d.getMonth()}` : d.toDateString();
+  const points = Array.from({ length: n }, (_, i) => {
+    const back = n - 1 - i;
+    const d = yearly ? new Date(now.getFullYear(), now.getMonth() - back, 1)
+      : new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+    return { key: key(d), label: d.toLocaleDateString(undefined, yearly ? { month: 'short', year: '2-digit' } : { month: 'short', day: 'numeric' }), v: 0 };
+  });
+  walks.forEach(w => {
+    let d = new Date(w.day || `${w.date} ${now.getFullYear()}`);
+    if (!w.day && d > now) d.setFullYear(d.getFullYear() - 1);
+    const p = points.find(p => p.key === key(d));
+    if (p) p.v += pick.metric === 'min' ? w.time.split(':').reduce((a, x) => a * 60 + Number(x), 0) / 60 : w[pick.metric];
+  });
+  const fmt = v => pick.metric === 'mi' ? v.toFixed(2) : String(Math.round(v));
+  const total = points.reduce((t, p) => t + p.v, 0);
+  const max = Math.max(...points.map(p => p.v)) || 1;
+  const x = i => 45 + i * 335 / (n - 1), y = v => 190 - v / max * 160;
+  const text = (tx, ty, s, anchor) => `<text x="${tx}" y="${ty}" text-anchor="${anchor}" fill="#a3a3a3" font-size="11">${s}</text>`;
+  $('sum').textContent = total ? `Total: ${fmt(total)} ${{ cal: 'calories', mi: 'miles', min: 'minutes' }[pick.metric]}` : 'No walks in this period yet.';
+  $('chart').innerHTML = [0, .5, 1].map(f => `<line x1="45" x2="380" y1="${y(max * f)}" y2="${y(max * f)}" stroke="#333"/>` + (total ? text(38, y(max * f) + 4, fmt(max * f), 'end') : '')).join('')
+    + `<polyline fill="none" stroke="#ff8a1f" stroke-width="2.5" points="${points.map((p, i) => `${x(i)},${y(p.v)}`).join(' ')}"/>`
+    + points.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.v)}" r="3.5" fill="#ff8a1f"><title>${p.label}: ${fmt(p.v)}</title></circle>`).join('')
+    + [0, Math.floor((n - 1) / 2), n - 1].map(i => text(x(i), 212, points[i].label, 'middle')).join('');
+}
+Object.keys(pick).forEach(group => {
+  $(group).onclick = e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    pick[group] = b.dataset.v;
+    [...$(group).children].forEach(c => c.setAttribute('aria-pressed', c === b));
+    const charts = pick.tabs === 'charts';
+    $('charts').hidden = !charts;
+    $('cols').hidden = charts;
+    if (charts) drawChart();
+  };
+});
+// Allow decimals such as 150.5 lb
+$('lb').step = 'any';
+</script>
+</body>
+</html>
